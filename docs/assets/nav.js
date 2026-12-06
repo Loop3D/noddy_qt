@@ -315,7 +315,7 @@ window.NODDY_NAV = [
    ],
    [
     "tomofast.html",
-    "Exporting Tomofast-x / TransD files"
+    "Exporting Tomofast-x / TransD / FROST files"
    ],
    [
     "expgrpim.html",

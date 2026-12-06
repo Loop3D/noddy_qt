@@ -557,6 +557,11 @@ extern long XVT_CALLCONV1
 #ifndef TASK_MENUBAR_EXPORT_TRANSD
 #define TASK_MENUBAR_EXPORT_TRANSD 1203
 #endif
+/* [Qt port ADDITION] NEW Tools > Export Block item (FROST input files:
+** Noddy's anomalies as GeoTIFFs plus FROST-q parameter files), same range. */
+#ifndef TASK_MENUBAR_EXPORT_FROST
+#define TASK_MENUBAR_EXPORT_FROST 1204
+#endif
 /* [Qt port ADDITION] Help > Contents. Tag 1154 was already used for this
 ** item in menu_registry.cpp but had no handler (it fell through to the
 ** window-list default case); it now opens the online documentation. */

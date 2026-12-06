@@ -1926,6 +1926,12 @@ EVENT *xdEvent;
 		exportTransdFiles ();
 		}
 		break;
+	case TASK_MENUBAR_EXPORT_FROST: /* Menu "FROST Inversion Files..." */
+		{
+		extern int exportFrostFiles (void);
+		exportFrostFiles ();
+		}
+		break;
 	case TASK_MENUBAR_85_141_22: /* Menu "Tabulated Columns..." */
 		{
 		/* TAG BEGIN TASK_MENUBAR_85_141_22 EVNT:Select */

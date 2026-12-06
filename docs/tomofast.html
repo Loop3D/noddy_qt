@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Exporting Tomofast-x / TransD files &mdash; Noddy documentation</title>
-<meta name="description" content="Noddy user guide: Exporting Tomofast-x / TransD files">
+<title>Exporting Tomofast-x / TransD / FROST files &mdash; Noddy documentation</title>
+<meta name="description" content="Noddy user guide: Exporting Tomofast-x / TransD / FROST files">
 <link rel="icon" href="images/icons/noddy.png">
 <link rel="stylesheet" href="assets/style.css">
 <script>try{var t=localStorage.getItem('noddy-theme');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
@@ -23,12 +23,12 @@
 <main>
 <article>
 <div class="crumbs" id="crumbs"></div>
-<h1>Exporting Tomofast-x / TransD files</h1>
+<h1>Exporting Tomofast-x / TransD / FROST files</h1>
 
 <div class="callout new"><span class="label">New</span>These exports were added in the Qt version.</div>
 <p>Noddy models can be used as synthetic test cases for geophysical inversion. Two items in
 <span class="menu-path">Tools &gt; Export Block</span> write a complete, ready-to-run input folder for the
-<a href="https://github.com/TOMOFAST/Tomofast-x">Tomofast-x</a> inversion code.</p>
+<a href="https://github.com/TOMOFAST/Tomofast-x">Tomofast-x</a> inversion code, and a third (<a href="#frost">below</a>) for FROST.</p>
 
 <h2>Tomofast-x Inversion Files</h2>
 <p>Choose <span class="menu-path">Tools &gt; Export Block &gt; Tomofast-x Inversion Files&hellip;</span> and pick a folder.
@@ -73,6 +73,31 @@ above into the chosen folder, plus:</p>
 <div class="callout warn"><span class="label">Note</span>Run the Tomofast-x inversions first: TransD reads the sensitivity matrices they produce.
 <code>data_vals_filename</code> in the TransD parameter files points at the exported observation-point file, whose values
 are 0, so replace it with your own data file before running.</div>
+
+<h2 id="frost">FROST Inversion Files</h2>
+<p><span class="menu-path">Tools &gt; Export Block &gt; FROST Inversion Files&hellip;</span> writes input files for
+FROST (Fourier Reconstruction Of Subsurface Targets), run from the FROST-q plugin for QGIS and ArcGIS or from its
+<code>frost_run.py</code> script. FROST inverts gridded data rather than calculating them from a model, so this export first
+runs Noddy's own anomaly calculation, with the current <a href="survop.html">Geophysics Options</a>, then writes into the chosen folder:</p>
+<div class="table-wrap"><table>
+<tr><th>File</th><th>Contents</th></tr>
+<tr><td><code>noddy_anomalies.grv</code>, <code>noddy_anomalies.mag</code></td><td>Noddy's anomaly grids, in its own format.</td></tr>
+<tr><td><code>data_grav.tif</code></td><td>Gravity (mGal) as a GeoTIFF, one node at the centre of each geophysics cell.</td></tr>
+<tr><td><code>data_magn.tif</code></td><td>Total-field magnetic anomaly (nT) as a GeoTIFF.</td></tr>
+<tr><td><code>paramfile_grav.txt</code></td><td>FROST-q parameters for a gravity inversion, writing to <code>OUTPUT_grav</code>.</td></tr>
+<tr><td><code>paramfile_magn.txt</code></td><td>FROST-q parameters for a magnetic inversion, writing to <code>OUTPUT_magn</code>.</td></tr>
+</table></div>
+<ul>
+<li>The model cells are the geophysics cube size, in layers of that thickness down to the base of the Noddy block.</li>
+<li>The sensor is at the survey altitude (1 m for a ground survey, as FROST needs a positive height).</li>
+<li>The GeoTIFFs carry the field inclination, declination and intensity, and FROST-q reads them when the grid is loaded. They are
+tagged EPSG:32629 (UTM 29N), as SGTool does for Noddy grids; the coordinates are Noddy's own, including the false easting and northing.</li>
+<li>Noddy's data have no noise, so the noise level is set to 1&nbsp;% of the data range. Gravity is calculated from absolute densities,
+so a plane is removed before the inversion.</li>
+<li>FROST assumes flat ground and induced magnetisation: topography, remanence and anisotropy are in the data but not in its model.</li>
+</ul>
+<p>Run an inversion with <code>python frost_run.py paramfile_magn.txt</code>, or load a parameter file in FROST-q. Paths in the
+parameter files are relative, so the folder can be moved or zipped.</p>
 
 <nav class="pager" id="pager" aria-label="Previous and next page"></nav>
 <p class="site-foot">Noddy &middot; open source under the MIT licence &middot; <a href="https://github.com/Loop3D/noddy_qt">Loop3D/noddy_qt</a></p>
