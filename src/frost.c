@@ -13,6 +13,12 @@
  *   data_magn.tif               total-field magnetic anomaly (nT), GeoTIFF
  *   paramfile_grav.txt          FROST-q parameter file, gravity inversion
  *   paramfile_magn.txt          FROST-q parameter file, magnetic inversion
+ *   true_density.tif            the Noddy model on FROST's cells: density
+ *                               contrast (kg/m3, relative to the mean of the
+ *                               block), one band per layer, top layer first
+ *   true_susceptibility.tif     the same for susceptibility (SI)
+ * The true models have the layout of model_layers.tif, the model FROST
+ * writes, so the two can be compared directly.
  *
  * Run either with  python frost_run.py paramfile_magn.txt  or load it in the
  * FROST-q plugin (Load Parameters). Paths in the parameter files are relative
@@ -38,6 +44,7 @@
 #include "xvt.h"
 #include "noddy.h"
 #include "nodInc.h"
+#include "frost.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -45,23 +52,13 @@
 
 extern GEOLOGY_OPTIONS geologyOptions;
 extern GEOPHYSICS_OPTIONS geophysicsOptions;
+extern PROJECT_OPTIONS projectOptions;
 
 #define FROST_EPSG               32629   /* SGTool's projection for Noddy grids */
 #define FROST_GROUND_HEIGHT      1.0     /* m; FROST needs a positive sensor height */
 #define FROST_NOISE_FRACTION     0.01    /* noise std = 1 % of the data range */
 #define FROST_BASE_NAME          "noddy_anomalies"
 
-typedef struct
-{
-   int nx, ny;                   /* nodes west-east, south-north */
-   double cell;                  /* node spacing (m) */
-   double west, north;           /* outer edges of the grid */
-   double swZ, neZ;              /* base and top of the block */
-   double inc, dec, intensity;   /* field of the calculation */
-   double airgap;                /* survey altitude (0 for ground) */
-   double vmin, vmax;
-   float *values;                /* nx*ny, row 0 = north */
-} FROST_GRID;
 
 static void toSlashes (char *s)
 {
@@ -71,14 +68,14 @@ static void toSlashes (char *s)
 }
 
 /* Reads a Noddy anomaly file (written by writeAnomFile in calcanom.c) */
-static int readAnomGrid (const char *path, FROST_GRID *g)
+int noddyReadAnomGrid (const char *path, NODDY_GRID *g)
 {
    FILE *f;
    int fileId, csize, xmax, ymax, zmax, sizeX, sizeY, binary, i;
    float dat[3], position[6], grid, airgap;
    double v;
 
-   memset (g, 0, sizeof (FROST_GRID));
+   memset (g, 0, sizeof (NODDY_GRID));
    if (!(f = fopen (path, "r")))
       return FALSE;
    if (!readGeophysHeader (f, &fileId, &csize, &xmax, &ymax, &zmax, dat, position,
@@ -132,15 +129,6 @@ static void put32 (FILE *f, unsigned long v)
    put16 (f, (unsigned) (v & 0xffff));  put16 (f, (unsigned) ((v >> 16) & 0xffff));
 }
 
-static void putDouble (FILE *f, double d)
-{
-   unsigned char b[8];
-   int i;
-   memcpy (b, &d, 8);   /* x86/ARM hosts are little-endian */
-   for (i = 0; i < 8; i++)
-      fputc (b[i], f);
-}
-
 static void putFloat (FILE *f, float d)
 {
    unsigned char b[4];
@@ -150,79 +138,139 @@ static void putFloat (FILE *f, float d)
       fputc (b[i], f);
 }
 
-static void ifdEntry (FILE *f, unsigned tag, unsigned type, unsigned long count, unsigned long value)
+/* Growing buffer for the values the IFD points to. */
+typedef struct { unsigned char *b; unsigned long n, cap; } TIFF_BUF;
+
+static unsigned long bufAdd (TIFF_BUF *t, const void *data, unsigned long len)
 {
-   put16 (f, tag);  put16 (f, type);  put32 (f, count);
-   if (type == 3 && count == 1)     /* SHORT held in the first two bytes */
+   unsigned long at;
+   if (t->n & 1)
+      t->n++;                               /* word-aligned values */
+   if (t->n + len > t->cap)
    {
-      put16 (f, (unsigned) value);  put16 (f, 0);
+      unsigned long cap = 2 * (t->n + len) + 64;
+      unsigned char *nb = (unsigned char *) realloc (t->b, cap);
+      if (!nb)
+         return (unsigned long) -1;
+      memset (nb + t->cap, 0, cap - t->cap);
+      t->b = nb;  t->cap = cap;
    }
-   else
-      put32 (f, value);
+   at = t->n;
+   memcpy (t->b + at, data, len);
+   t->n += len;
+   return at;
 }
 
-/* Single-band float32 GeoTIFF, uncompressed, one strip, north-up. */
-static int writeGeoTiff (const char *path, const FROST_GRID *g, const char *metadataXml)
+typedef struct { unsigned tag, type; unsigned long count, value; } TIFF_ENTRY;
+
+/* An IFD entry: values that fit in four bytes are held in the entry itself,
+** the others in the buffer (at base + their offset in it). */
+static void entry (TIFF_ENTRY *e, unsigned tag, unsigned type, unsigned long count,
+                   const void *values, TIFF_BUF *t, unsigned long base)
+{
+   int size = (type == 3) ? 2 : (type == 4) ? 4 : (type == 12) ? 8 : 1;
+   e->tag = tag;  e->type = type;  e->count = count;  e->value = 0;
+   if (count * size <= 4)
+      memcpy (&e->value, values, count * size);   /* little-endian host */
+   else
+      e->value = base + bufAdd (t, values, count * size);
+}
+
+/* Float32 GeoTIFF, uncompressed, one strip per band (band-sequential),
+** north-up; values[band][row][col], row 0 = north. */
+static int writeGeoTiffBands (const char *path, int nx, int ny, int nb, double cell,
+                              double west, double north, const float *values,
+                              const char *metadataXml)
 {
    FILE *f;
-   unsigned long dataBytes = (unsigned long) g->nx * g->ny * 4;
-   unsigned long offScale, offTie, offKeys, offMeta, offIfd, metaLen;
+   unsigned long bandBytes = (unsigned long) nx * ny * 4, base, i;
    unsigned short keys[] = { 1, 1, 0, 4,
                              1024, 0, 1, 1,                 /* GTModelType: projected */
                              1025, 0, 1, 1,                 /* GTRasterType: PixelIsArea */
                              3072, 0, 1, FROST_EPSG,        /* ProjectedCSType */
                              3076, 0, 1, 9001 };            /* ProjLinearUnits: metre */
-   int nKeys = sizeof (keys) / sizeof (keys[0]), i, nEntries = 15;
+   double scale[3], tie[6];
+   unsigned short *bits = NULL, *fmt = NULL, *extra = NULL, one16;
+   unsigned long *offsets = NULL, *counts = NULL, one32;
+   TIFF_ENTRY e[20];
+   TIFF_BUF t = { NULL, 0, 0 };
+   int n = 0, k, ok = FALSE;
 
-   metaLen = (unsigned long) strlen (metadataXml) + 1;
-   offScale = 8 + dataBytes;
-   offTie = offScale + 3 * 8;
-   offKeys = offTie + 6 * 8;
-   offMeta = offKeys + nKeys * 2;
-   offIfd = offMeta + metaLen;
-   if (offIfd & 1)
-      offIfd++;
+   bits = (unsigned short *) malloc (sizeof (unsigned short) * (nb + 1));
+   fmt = (unsigned short *) malloc (sizeof (unsigned short) * (nb + 1));
+   extra = (unsigned short *) calloc (nb + 1, sizeof (unsigned short));
+   offsets = (unsigned long *) malloc (sizeof (unsigned long) * (nb + 1));
+   counts = (unsigned long *) malloc (sizeof (unsigned long) * (nb + 1));
+   if (!bits || !fmt || !extra || !offsets || !counts)
+      goto done;
+   for (k = 0; k < nb; k++)
+   {
+      bits[k] = 32;  fmt[k] = 3;   /* IEEE float */
+      offsets[k] = 8 + k * bandBytes;
+      counts[k] = bandBytes;
+   }
+   if (sizeof (unsigned long) != 4)          /* LONG values are 4 bytes */
+   {
+      unsigned int *o4 = (unsigned int *) offsets, *c4 = (unsigned int *) counts;
+      for (k = 0; k < nb; k++)
+      {
+         o4[k] = (unsigned int) (8 + k * bandBytes);
+         c4[k] = (unsigned int) bandBytes;
+      }
+   }
+   scale[0] = cell;  scale[1] = cell;  scale[2] = 0.0;
+   tie[0] = tie[1] = tie[2] = 0.0;  tie[3] = west;  tie[4] = north;  tie[5] = 0.0;
+   base = 8 + nb * bandBytes;
+
+   one32 = nx;  entry (&e[n++], 256, 4, 1, &one32, &t, base);       /* ImageWidth */
+   one32 = ny;  entry (&e[n++], 257, 4, 1, &one32, &t, base);       /* ImageLength */
+   entry (&e[n++], 258, 3, nb, bits, &t, base);                     /* BitsPerSample */
+   one16 = 1;   entry (&e[n++], 259, 3, 1, &one16, &t, base);       /* Compression: none */
+   one16 = 1;   entry (&e[n++], 262, 3, 1, &one16, &t, base);       /* Photometric: min is black */
+   entry (&e[n++], 273, 4, nb, offsets, &t, base);                  /* StripOffsets */
+   one16 = nb;  entry (&e[n++], 277, 3, 1, &one16, &t, base);       /* SamplesPerPixel */
+   one32 = ny;  entry (&e[n++], 278, 4, 1, &one32, &t, base);       /* RowsPerStrip */
+   entry (&e[n++], 279, 4, nb, counts, &t, base);                   /* StripByteCounts */
+   one16 = (nb > 1) ? 2 : 1;
+   entry (&e[n++], 284, 3, 1, &one16, &t, base);                    /* PlanarConfiguration */
+   if (nb > 1)
+      entry (&e[n++], 338, 3, nb - 1, extra, &t, base);             /* ExtraSamples: unspecified */
+   entry (&e[n++], 339, 3, nb, fmt, &t, base);                      /* SampleFormat */
+   entry (&e[n++], 33550, 12, 3, scale, &t, base);                  /* ModelPixelScale */
+   entry (&e[n++], 33922, 12, 6, tie, &t, base);                    /* ModelTiepoint */
+   entry (&e[n++], 34735, 3, sizeof (keys) / sizeof (keys[0]), keys, &t, base); /* GeoKeyDirectory */
+   entry (&e[n++], 42112, 2, (unsigned long) strlen (metadataXml) + 1, metadataXml, &t, base); /* GDAL_METADATA */
+   if (t.n & 1)
+      t.n++;
 
    if (!(f = fopen (path, "wb")))
-      return FALSE;
-   fputc ('I', f);  fputc ('I', f);  put16 (f, 42);  put32 (f, offIfd);
-   for (i = 0; i < g->nx * g->ny; i++)
-      putFloat (f, g->values[i]);
-   putDouble (f, g->cell);  putDouble (f, g->cell);  putDouble (f, 0.0);
-   putDouble (f, 0.0);  putDouble (f, 0.0);  putDouble (f, 0.0);
-   putDouble (f, g->west);  putDouble (f, g->north);  putDouble (f, 0.0);
-   for (i = 0; i < nKeys; i++)
-      put16 (f, keys[i]);
-   fwrite (metadataXml, 1, metaLen, f);
-   if ((offMeta + metaLen) & 1)
-      fputc (0, f);
-
-   put16 (f, nEntries);                 /* tags in ascending order */
-   ifdEntry (f, 256, 4, 1, g->nx);      /* ImageWidth */
-   ifdEntry (f, 257, 4, 1, g->ny);      /* ImageLength */
-   ifdEntry (f, 258, 3, 1, 32);         /* BitsPerSample */
-   ifdEntry (f, 259, 3, 1, 1);          /* Compression: none */
-   ifdEntry (f, 262, 3, 1, 1);          /* Photometric: min is black */
-   ifdEntry (f, 273, 4, 1, 8);          /* StripOffsets */
-   ifdEntry (f, 277, 3, 1, 1);          /* SamplesPerPixel */
-   ifdEntry (f, 278, 4, 1, g->ny);      /* RowsPerStrip */
-   ifdEntry (f, 279, 4, 1, dataBytes);  /* StripByteCounts */
-   ifdEntry (f, 284, 3, 1, 1);          /* PlanarConfiguration */
-   ifdEntry (f, 339, 3, 1, 3);          /* SampleFormat: IEEE float */
-   ifdEntry (f, 33550, 12, 3, offScale);   /* ModelPixelScale */
-   ifdEntry (f, 33922, 12, 6, offTie);     /* ModelTiepoint */
-   ifdEntry (f, 34735, 3, nKeys, offKeys); /* GeoKeyDirectory */
-   ifdEntry (f, 42112, 2, metaLen, offMeta); /* GDAL_METADATA */
-   put32 (f, 0);
-   if (ferror (f))
+      goto done;
+   fputc ('I', f);  fputc ('I', f);  put16 (f, 42);  put32 (f, base + t.n);
+   for (i = 0; i < (unsigned long) nb * nx * ny; i++)
+      putFloat (f, values[i]);
+   if (t.n)
+      fwrite (t.b, 1, t.n, f);
+   put16 (f, n);
+   for (k = 0; k < n; k++)
    {
-      fclose (f);
-      return FALSE;
+      put16 (f, e[k].tag);  put16 (f, e[k].type);  put32 (f, e[k].count);
+      fwrite (&e[k].value, 1, 4, f);   /* inline values, little-endian */
    }
-   return fclose (f) == 0;
+   put32 (f, 0);
+   ok = !ferror (f);
+   if (fclose (f) != 0)
+      ok = FALSE;
+done:
+   free (bits);  free (fmt);  free (extra);  free (offsets);  free (counts);  free (t.b);
+   return ok;
 }
 
-static void metadataXml (char *xml, const FROST_GRID *g, const char *kind, const char *units)
+static int writeGeoTiff (const char *path, const NODDY_GRID *g, const char *metadataXml)
+{
+   return writeGeoTiffBands (path, g->nx, g->ny, 1, g->cell, g->west, g->north, g->values, metadataXml);
+}
+
+static void metadataXml (char *xml, const NODDY_GRID *g, const char *kind, const char *units)
 {
    sprintf (xml, "<GDALMetadata>\n"
                  "  <Item name=\"source\">Noddy</Item>\n"
@@ -240,6 +288,138 @@ static void metadataXml (char *xml, const FROST_GRID *g, const char *kind, const
             kind, units, g->inc, g->dec, g->intensity, g->cell, g->airgap, g->swZ, g->neZ, kind);
 }
 
+/* ---------------------------------------------------------------- true models */
+void noddyFreeTrueModel (NODDY_TRUE_MODEL *m)
+{
+   free (m->rho);
+   free (m->sus);
+   m->rho = m->sus = NULL;
+}
+
+void noddyFreeGrid (NODDY_GRID *g)
+{
+   free (g->values);
+   g->values = NULL;
+}
+
+/* The Noddy model on the geophysics cells of the block, in layers of the
+** cube size from the block top down (see NODDY_TRUE_MODEL in frost.h). */
+int noddyTrueModel (NODDY_TRUE_MODEL *m, char *error)
+{
+   BLOCK_VIEW_OPTIONS *bv = (BLOCK_VIEW_OPTIONS *) getViewOptions ();
+   float ***rho = NULL, ***sus = NULL;
+   double c, sum = 0.0;
+   int nx, ny, nz, i, j, k, ok = FALSE;
+   size_t at;
+
+   memset (m, 0, sizeof (NODDY_TRUE_MODEL));
+   if (!bv || (c = bv->geophysicsCubeSize) <= 0.0)
+   {
+      strcpy (error, "the block has no geophysics cube size");
+      return FALSE;
+   }
+   nx = (int) (bv->lengthX / c);
+   ny = (int) (bv->lengthY / c);
+   nz = (int) floor (bv->lengthZ / c + 0.5);
+   if (nx < 1 || ny < 1 || nz < 1)
+   {
+      strcpy (error, "the block model has no cells");
+      return FALSE;
+   }
+
+   /* [z][x][y]: z index nz-1 is the top layer, x index 0 the west edge and
+   ** y index 0 the NORTH edge (see tomofast.c) */
+   if (!(rho = calcBlockPropertiesData (DENSITY_PROP, bv->originX, bv->originY, bv->originZ, c, nx, ny, nz))
+    || !(sus = calcBlockPropertiesData (SUS_X_PROP, bv->originX, bv->originY, bv->originZ, c, nx, ny, nz))
+    || !(m->rho = (float *) malloc (sizeof (float) * nx * ny * nz))
+    || !(m->sus = (float *) malloc (sizeof (float) * nx * ny * nz)))
+   {
+      strcpy (error, "not enough memory (or no model) to calculate the true models");
+      noddyFreeTrueModel (m);
+      goto done;
+   }
+   for (k = 0; k < nz; k++)
+      for (i = 0; i < nx; i++)
+         for (j = 0; j < ny; j++)
+            sum += rho[k][i][j];
+   m->refDensity = sum / ((double) nx * ny * nz);
+   for (k = 0; k < nz; k++)                   /* layer k from the top */
+      for (j = 0; j < ny; j++)                /* row j from the north */
+         for (i = 0; i < nx; i++)
+         {
+            at = ((size_t) k * ny + j) * nx + i;
+            m->rho[at] = (float) (rho[nz-1-k][i][j] - m->refDensity);
+            m->sus[at] = (float) (sus[nz-1-k][i][j] * CGS_TO_SI);
+         }
+   m->nx = nx;  m->ny = ny;  m->nz = nz;  m->cell = c;
+   m->west = bv->originX + projectOptions.easting;
+   m->north = bv->originY + ny * c + projectOptions.northing;
+   m->top = bv->originZ;
+   ok = TRUE;
+
+done:
+   if (rho)
+      destroy3DArray ((char ***) rho, nz, nx, ny);
+   if (sus)
+      destroy3DArray ((char ***) sus, nz, nx, ny);
+   return ok;
+}
+
+/* The true models as two multi-band GeoTIFFs (one band per layer, top first):
+** density contrast and susceptibility. *refDensity: the mean density. */
+static int writeTrueModels (const char *dir, double *refDensity, char *error)
+{
+   NODDY_TRUE_MODEL m;
+   char path[1200], *xml = NULL;
+   size_t at;
+   int k, ok = FALSE;
+
+   *refDensity = 0.0;
+   if (!noddyTrueModel (&m, error))
+      return FALSE;
+   *refDensity = m.refDensity;
+   if (!(xml = (char *) malloc (512 + 120 * (size_t) m.nz)))
+   {
+      strcpy (error, "not enough memory");
+      goto done;
+   }
+
+#define BAND_XML(kind, units, extra)                                                     \
+   at = sprintf (xml, "<GDALMetadata>\n  <Item name=\"source\">Noddy</Item>\n"           \
+                 "  <Item name=\"property\">%s</Item>\n  <Item name=\"units\">%s</Item>\n" \
+                 "  <Item name=\"cube_size\">%g</Item>\n%s", kind, units, m.cell, extra); \
+   for (k = 0; k < m.nz; k++)                                                            \
+      at += sprintf (xml + at, "  <Item name=\"DESCRIPTION\" sample=\"%d\" role=\"description\">"  \
+                     "depth %g-%g m</Item>\n", k, k * m.cell, (k + 1) * m.cell);         \
+   strcpy (xml + at, "</GDALMetadata>");
+
+   {
+      char extra[200];
+      sprintf (extra, "  <Item name=\"reference_density\">%g</Item>\n", m.refDensity);
+      BAND_XML ("density contrast", "kg/m3", extra)
+   }
+   sprintf (path, "%s/true_density.tif", dir);
+   if (!writeGeoTiffBands (path, m.nx, m.ny, m.nz, m.cell, m.west, m.north, m.rho, xml))
+   {
+      sprintf (error, "could not write %s", path);
+      goto done;
+   }
+   BAND_XML ("susceptibility", "SI", "")
+#undef BAND_XML
+   sprintf (path, "%s/true_susceptibility.tif", dir);
+   if (!writeGeoTiffBands (path, m.nx, m.ny, m.nz, m.cell, m.west, m.north, m.sus, xml))
+   {
+      sprintf (error, "could not write %s", path);
+      goto done;
+   }
+   ok = TRUE;
+
+done:
+   free (xml);
+   noddyFreeTrueModel (&m);
+   return ok;
+}
+
 /* ---------------------------------------------------------------- parameter file */
 static void section (FILE *f, const char *title)
 {
@@ -251,7 +431,7 @@ static void section (FILE *f, const char *title)
 #define KV(f, key, fmt, ...) fprintf (f, "%-40s = " fmt "\n", key, __VA_ARGS__)
 
 static int writeFrostParamFile (const char *dir, const char *fileName, int gravity,
-                                const FROST_GRID *g, const char *history)
+                                const NODDY_GRID *g, const char *history)
 {
    char path[1200];
    FILE *f;
@@ -376,33 +556,21 @@ static int writeFrostParamFile (const char *dir, const char *fileName, int gravi
    return fclose (f) == 0;
 }
 
-/* ======================================================================
-FUNCTION        exportFrostFiles
-DESCRIPTION
-     asks for a folder name, calculates the gravity and magnetic anomalies
-     of the current model with Noddy and writes them as GeoTIFFs with
-     FROST-q parameter files into that folder
-RETURNED
-     TRUE on success
-====================================================================== */
 int
-exportFrostFiles (void)
+noddyExportAnomalies (const char *title, char *dir, NODDY_GRID *grv, NODDY_GRID *mag)
 {
-   FILE_SPEC fs, cur;
-   char dir[1100], path[1200], grvPath[1200], magPath[1200], xml[2048];
-   FROST_GRID grv, mag;
-   int ok = FALSE;
+   FILE_SPEC fs;
+   char path[1200], grvPath[1200], magPath[1200];
 
-   memset (&grv, 0, sizeof (grv));
-   memset (&mag, 0, sizeof (mag));
-
+   memset (grv, 0, sizeof (NODDY_GRID));
+   memset (mag, 0, sizeof (NODDY_GRID));
                                        /* ************************* */
                                        /* Choose (or create) the output directory */
    memset (&fs, 0, sizeof (fs));
    getDefaultDirectory (&(fs.dir));
    strcpy (fs.name, "paramfile.txt");
    /* Only the folder of the chosen file is used, as in the Tomofast-x export. */
-   switch (xvt_dm_post_file_save (&fs, "Export FROST files to folder (file name is ignored) ..."))
+   switch (xvt_dm_post_file_save (&fs, (char *) title))
    {
       case FL_OK:
          break;
@@ -418,7 +586,7 @@ exportFrostFiles (void)
    toSlashes (dir);
    {
       FILE *test;
-      sprintf (path, "%s/.frost_test", dir);
+      sprintf (path, "%s/.export_test", dir);
       if (!(test = fopen (path, "w")))
       {
          xvt_dm_post_error ("Error, could not write to directory %s", dir);
@@ -439,12 +607,38 @@ exportFrostFiles (void)
    if (abortLongJob ())
       return FALSE;
    /* calculateAnomalies writes nothing (and says why) when there is no
-   ** stratigraphy, so a missing grid is reported below */
-   if (!readAnomGrid (grvPath, &grv) || !readAnomGrid (magPath, &mag))
+   ** stratigraphy */
+   if (!noddyReadAnomGrid (grvPath, grv) || !noddyReadAnomGrid (magPath, mag))
    {
+      noddyFreeGrid (grv);
+      noddyFreeGrid (mag);
       xvt_dm_post_error ("Error, the anomalies could not be calculated or read back from %s", dir);
-      goto cleanup;
+      return FALSE;
    }
+   return TRUE;
+}
+
+/* ======================================================================
+FUNCTION        exportFrostFiles
+DESCRIPTION
+     asks for a folder name, calculates the gravity and magnetic anomalies
+     of the current model with Noddy and writes them as GeoTIFFs with
+     FROST-q parameter files and the true models into that folder
+RETURNED
+     TRUE on success
+====================================================================== */
+int
+exportFrostFiles (void)
+{
+   FILE_SPEC cur;
+   char dir[1100], path[1200], xml[2048];
+   NODDY_GRID grv, mag;
+   double refDensity = 0.0;
+   char error[1300];
+   int ok = FALSE;
+
+   if (!noddyExportAnomalies ("Export FROST files to folder (file name is ignored) ...", dir, &grv, &mag))
+      return FALSE;
 
                                        /* ************************* */
                                        /* GeoTIFFs and parameter files */
@@ -463,6 +657,11 @@ exportFrostFiles (void)
       xvt_dm_post_error ("Error, could not write %s", path);
       goto cleanup;
    }
+   if (!writeTrueModels (dir, &refDensity, error))
+   {
+      xvt_dm_post_error ("Error, %s", error);
+      goto cleanup;
+   }
    if (!writeFrostParamFile (dir, "paramfile_grav.txt", TRUE, &grv, cur.name)
     || !writeFrostParamFile (dir, "paramfile_magn.txt", FALSE, &mag, cur.name))
    {
@@ -472,17 +671,18 @@ exportFrostFiles (void)
 
    ok = TRUE;
    xvt_dm_post_note ("FROST files written to %s\n\n%d x %d data points of %g m; model %d layers of %g m.\n"
-                     "Gravity %.4g to %.4g mGal, magnetics %.4g to %.4g nT.\n\n"
+                     "Gravity %.4g to %.4g mGal, magnetics %.4g to %.4g nT.\n"
+                     "True models: true_density.tif (relative to %.0f kg/m3) and true_susceptibility.tif.\n\n"
                      "Run:  python frost_run.py paramfile_magn.txt  (or paramfile_grav.txt),\n"
                      "or load a parameter file in the FROST-q plugin.%s",
                      dir, mag.nx, mag.ny, mag.cell,
                      (int) floor ((mag.neZ - mag.swZ) / mag.cell + 0.5), mag.cell,
-                     grv.vmin, grv.vmax, mag.vmin, mag.vmax,
+                     grv.vmin, grv.vmax, mag.vmin, mag.vmax, refDensity,
                      (geologyOptions.useTopography || geophysicsOptions.drapedSurvey)
                         ? "\n\nFROST assumes flat ground: the topography is not in its model." : "");
 
 cleanup:
-   free (grv.values);
-   free (mag.values);
+   noddyFreeGrid (&grv);
+   noddyFreeGrid (&mag);
    return ok;
 }

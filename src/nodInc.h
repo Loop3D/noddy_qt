@@ -562,6 +562,11 @@ extern long XVT_CALLCONV1
 #ifndef TASK_MENUBAR_EXPORT_FROST
 #define TASK_MENUBAR_EXPORT_FROST 1204
 #endif
+/* [Qt port ADDITION] NEW Tools > Export Block item (SimPEG input files:
+** UBC mesh, observations and true models plus inversion scripts). */
+#ifndef TASK_MENUBAR_EXPORT_SIMPEG
+#define TASK_MENUBAR_EXPORT_SIMPEG 1205
+#endif
 /* [Qt port ADDITION] Help > Contents. Tag 1154 was already used for this
 ** item in menu_registry.cpp but had no handler (it fell through to the
 ** window-list default case); it now opens the online documentation. */
