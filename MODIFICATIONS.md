@@ -88,6 +88,8 @@ app now runs against. See `CLAUDE.md` for the fuller architecture writeup.
 
 ## Modifications to original application files
 
+(noddy.h: VERSION_NUMBER 8.02 -> 8.03 for the todo #45 noise settings. qt_compat: the noise panel (218) grew 95 -> 170 px, the Options dialog 605 -> 680 px with its button row moved down; tooltips corrected: the noise varies the rock properties, it is not survey noise.)
+
 ### allSurf.c
 - **SetCLayer()**: Added a 5th output parameter (`eventIndexOut`) exposing the 0-based event index already resolved for the discontinuity separating two differently-coded corners, so BetaTet.c/DeltaTet.c/GammaTet.c/EpsilTet.c can reuse it to compute a real distance-based crossing point instead of only picking a colour (todo #46).
 - **allSetVerts()**: Added a call to `clearDistanceCrossingCache()` (distSurf.c) at the start of each voxel's corner setup, since the cache is only valid within one voxel's 5 tetrahedra (todo #46).
@@ -111,6 +113,7 @@ app now runs against. See `CLAUDE.md` for the fuller architecture writeup.
 - **LAYER_DISPLAY_WINDOW_eh()**: Added a `LAYER_SHOW_TOPO` case for the new "Show Topo" checkbox (Display Type popup, right-click on a Block Diagram), just toggling its checked state on click — the actual cube filtering happens on OK via nodLib2.c's `saveBlockImageOptions()` (todo #87).
 
 ### block.c
+- **calcBlockLayer()**: Passes each layer's present position and its `reverseEvents` (formation-time) coordinates to the noise code through `noiseSetLayerContext()` around the call to `assignLayerInBlockModels()`, for correlated and geology-following noise (todo #45).
 - **calcBlockPropertiesData()**: Added a call to `resetGaussianNoiseRngIfSeeded()` (geophy.c) as a follow-up to the Gaussian noise feature.
 
 ### builder.c
@@ -155,6 +158,7 @@ app now runs against. See `CLAUDE.md` for the fuller architecture writeup.
 - **GammaCode() / GammaFindMids() / AddEndMidsClean() / LoneTriangle()**: Resolves the tet's two AA-BB discontinuity boundaries (A-B and A-C, which can be two different events) via `SetCLayer`, using `distanceCrossing()` for each of the 4 AABB edges and for the standalone B-C "lone triangle" edge, instead of a fixed 0.5 midpoint (todo #46).
 
 ### geophy.c
+- **noise models (todo #45)**: `noisedValue()` replaces the single multiplier: per property PROPORTIONAL (the 8.02 formula, same float arithmetic and RNG draws, so 8.02 histories give identical grids), ABSOLUTE (sigma in g/cc or susceptibility units) or LOGNORMAL. `noiseNormal()` gives a white draw, or a correlated Gaussian random field (128 random Fourier modes, multivariate-Cauchy wavevectors = exponential covariance, horizontal/vertical correlation lengths) with independent modes per stratigraphic unit and property, sampled at the present or the formation-time position. Modes come from their own RNG stream and are rebuilt at each volume build (`resetGaussianNoiseRngIfSeeded`). Added `<stdlib.h>`/`<string.h>` (implicit declarations are silenced in this build).
 - **gaussianNoiseDraw() (state setup)**: Added a dedicated RNG state for optional Gaussian noise on density/susceptibility voxels, lazily seeded once per process (todo #44).
 - **gaussianNoiseMultiplier()**: Added function computing a noise multiplier from `gaussianNoiseSigmaPercent`, clamped at 0 so noise can never flip density/susceptibility negative (user-requested safeguard).
 - **resetGaussianNoiseRngIfSeeded()**: Added function to reseed the noise RNG when a non-zero seed is set, ensuring reproducible noise sequences across separate invocations (e.g. preview vs. final calculation).
@@ -164,6 +168,7 @@ app now runs against. See `CLAUDE.md` for the fuller architecture writeup.
 - **doGeophysics()**: Fixed an early-return path after a `calcBlockLayer` failure to call `finishLongJob()` before returning, matching an analogous nodLib2.c fix, so the status-bar modal stack doesn't stay stuck non-empty (todo #83-adjacent).
 
 ### getHist.c
+- **loadGpsOpts()**: Loads the 8.03 noise keys (modes, sigmas, correlation lengths, follows geology); older files get the 8.02 behaviour (todo #45).
 - **loadGpsOpts()**: Added version-gated loading of the Gaussian noise enabled/sigma-percent fields (version > 8.00).
 - **loadGpsOpts()**: Added version-gated loading of the Gaussian noise seed field (version > 8.01), as a follow-up.
 
@@ -188,6 +193,7 @@ app now runs against. See `CLAUDE.md` for the fuller architecture writeup.
 - **drawSelectedColorGrid()**: Same unclamped-shading bug and fix as DoBlock.c's `renderBlockDiagram()`/`shadeCubeColor()` -- this is the "Define Colour" dialog's own base/brighter/darker preview swatches (`SHADE_1`/`SHADE_2` changed 1.2/0.8 -> 1.1/0.9, with real per-channel clamping instead of an unclamped multiply feeding straight into `XVT_MAKE_COLOR`) (todo #88).
 
 ### nodInc.h
+- **NOISE_WINDOW controls**: New control IDs 7-17 (mode lists, sus sigma, units labels, correlation lengths, follows-geology checkbox) (todo #45).
 - **NOISE_WINDOW_eh / win_218_eh**: Added new event-handler declaration for a new Geophysics Calculation options noise sub-panel (todo #44, noisewin.c).
 - **TASK_MENUBAR_GEOLOGY_SAVE_SURFACE_ORIENTATIONS**: Added new menu tag (value 1200, deliberately outside the real .rc-derived tag range) for a new Geology menu item (todo #43).
 - **TASK_MENUBAR_1_RANDOM_HISTORY**: Added new menu tag (value 1201, same safe range) for a new File menu item (todo #41).
@@ -219,6 +225,7 @@ app now runs against. See `CLAUDE.md` for the fuller architecture writeup.
 - **updateBlockImageOptions()**: Enables/disables the "Show Topo" checkbox alongside `layersGB` (Layered + property views, i.e. every display type with real cube data) -- initially wired to the wrong flag (`lutGB`, property views only), which left it wrongly disabled for the Layered view (todo #87, user report).
 
 ### nodLib3.c
+- **initProject()**: Defaults for the todo #45 noise fields (proportional, 1 %, white, not following the geology).
 - **initAlterationZones()**: Changed default alteration profile "Alteration Distance" (maxX) from 0.0 to 500.0, since a 0.0 default silently made new alteration profiles have no effect until manually edited (todo #51, user-requested).
 - **processCommandLine()**: Added `-random` command-line flag to trigger generating a random event history instead of reading one from a file (todo #41).
 - **initProject()**: Changed default `calculationMethod` from SPATIAL to SPECTRAL and `spectralPaddingType` from RAMP_PADDING to RECLECTION_PADDING (user-requested defaults, todo #55).
@@ -226,6 +233,7 @@ app now runs against. See `CLAUDE.md` for the fuller architecture writeup.
 - **processCommandLine() / displayUsage() / performBatchOperations()**: Added `-dxfface`/`-dxfline` batch flags exporting the 3D Triangulation surfaces (Geology → 3D Triangulation, allSurf.c) to a DXF file (3DFACE or POLYLINE mesh format, via `-o output_file`) without needing the interactive GUI — mirrors what the menu item does by calling `do3dStratMap(NULL, filename)` with `threedViewOptions.fillType` set accordingly (todo #46, enables scriptable regression testing of the discontinuity-surface triangulation).
 
 ### nodStruc.h
+- **GEOPHYSICS_OPTIONS (todo #45)**: `densityNoiseMode`/`susNoiseMode`, `densityNoiseSigma`/`susNoiseSigma`, `noiseCorrLengthH`/`V`, `noiseFollowsGeology`; `NOISE_PROPORTIONAL/ABSOLUTE/LOGNORMAL`.
 - **OPERATIONS (enum)**: Added `TRIANGULATION_DXF_3DFACE`/`TRIANGULATION_DXF_POLYLINE` members for the new `-dxfface`/`-dxfline` batch flags (todo #46).
 - **SECTION_DATA (solidColorMap field)**: Added field remembering whether a map/section pixmap was rendered solid-colour or line-style, so overlay orientation symbols can pick a contrasting colour.
 - **DEFAULT_VIEW_GEOL_CUBE / DEFAULT_VIEW_GEOP_CUBE**: Changed default block cube size from 200.0m to 100.0m for both geology and geophysics (todo #57).
@@ -251,9 +259,11 @@ app now runs against. See `CLAUDE.md` for the fuller architecture writeup.
 - **readGeophys()**: Changed `else if` to two independent `if` checks for min/max value tracking, since the original only updated `maxValue` when the `minValue` check failed, causing max to sometimes stay stuck near its sentinel value.
 
 ### noisewin.c
+- **NOISE_WINDOW_eh (todo #45)**: Fills the two mode lists on E_CREATE, updates the sigma units labels when a mode changes, toggles the follows-geology checkbox; `noiseWindowEnable()` / `noiseWindowSetUnits()` shared with optnlib.c.
 - **(file banner, NOISE_WINDOW_eh)**: Entirely new Gaussian Noise sub-panel added to the Geophysics Calculation options tab, modeled on the existing GENERATE_WINDOW panel, adding a checkbox + sigma control feeding geophy.c's `assignLayerInBlockModels` (todo #44).
 
 ### optnlib.c
+- **updateOptions()/saveOptions() (todo #45)**: Read and write the new noise controls; the old sigma field is now the density sigma (`gaussianNoiseSigmaPercent` is kept equal to it for older readers).
 - **optionTabs index defines**: Shifted `GEOPHYSICS_SURVEY_INDEX`/`GEOPHYSICS_DISPLAY_INDEX`/`WINDOW_POSITION_INDEX` by +1 since GEOPHYSICS_CALC's tab group grew from 5 to 6 `setOptionsTab` calls (added NOISE_WINDOW) (todo #44).
 - **createOptions()**: Widened `groupXPos` from 150 to 320 (matching an identical eventlib.c fix) so the Options preview pane has room for its real ~293x272 size.
 - **createOptions()**: Added positioning logic for the new NOISE_WINDOW tab, placed below the alternate RANGE_WINDOW/PADDING_WINDOW pair (todo #44).
@@ -294,6 +304,7 @@ app now runs against. See `CLAUDE.md` for the fuller architecture writeup.
 - **loadRandomProperties()**: Reset the `static cum_height` variable at the start of each new stratigraphy so layer heights don't keep accumulating across separate Random History invocations in the same session.
 
 ### reporter.c
+- **report_gps_opts()**: Writes the 8.03 noise keys after the seed (todo #45).
 - **report_gps_opts()**: Added output of the Gaussian noise settings (enabled flag, sigma percent, seed) to the report file, version-gated to match getHist.c's `loadGpsOpts` loading logic (todo #44).
 
 ### topoOp.c

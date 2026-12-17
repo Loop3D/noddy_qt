@@ -915,7 +915,37 @@ typedef struct s_geophysics_ops {
    ** invocations. */
    int gaussianNoiseSeed;
 
+   /* [Qt port ADDITION] todo.txt #45 (history version 8.03) -- noise
+   ** model per property, a spatially correlated noise field, and noise
+   ** that follows the geology. Defaults (and every history older than
+   ** 8.03) give exactly the 8.02 behaviour: PROPORTIONAL on both
+   ** properties, sigma = gaussianNoiseSigmaPercent, white noise.
+   **   mode PROPORTIONAL: v *= max(0, 1 + sigma/100 * e)  (sigma in %)
+   **   mode ABSOLUTE:     v  = max(0, v + sigma * e)       (sigma in g/cc
+   **                      for density, in the history's susceptibility
+   **                      units for susceptibility: independent of v)
+   **   mode LOGNORMAL:    v *= exp(s*e - s*s/2), s = sigma/100 (always
+   **                      positive, mean kept; suits susceptibility)
+   ** e ~ N(0,1) is white (one draw per voxel) when both correlation
+   ** lengths are 0, otherwise a Gaussian random field with exponential
+   ** covariance exp(-r'), r' = distance scaled by the horizontal (x, y)
+   ** and vertical (z) correlation lengths in metres, built from random
+   ** Fourier modes (geophy.c). Each stratigraphic unit and each property
+   ** has its own independent field. With noiseFollowsGeology the field
+   ** is sampled at each voxel's position when its rock formed (the
+   ** reverseEvents coordinates), so the pattern is folded and faulted
+   ** with the layers; otherwise at the voxel's present position. */
+   int     densityNoiseMode, susNoiseMode;   /* NOISE_PROPORTIONAL ... */
+   double  densityNoiseSigma, susNoiseSigma;
+   double  noiseCorrLengthH, noiseCorrLengthV; /* metres, 0 = white */
+   BOOLEAN noiseFollowsGeology;
+
 } GEOPHYSICS_OPTIONS;
+
+/* [Qt port ADDITION] todo.txt #45 -- values of densityNoiseMode/susNoiseMode */
+#define NOISE_PROPORTIONAL 0
+#define NOISE_ABSOLUTE     1
+#define NOISE_LOGNORMAL    2
 
 typedef struct s_geology_ops {
 

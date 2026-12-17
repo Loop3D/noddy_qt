@@ -30,6 +30,9 @@ extern GEOLOGY_OPTIONS geologyOptions;
 extern GEOPHYSICS_OPTIONS geophysicsOptions;
 extern PROJECT_OPTIONS projectOptions;
 extern THREED_VIEW_OPTIONS threedViewOptions;
+/* [Qt port ADDITION] todo.txt #45, defined in noisewin.c */
+extern void noiseWindowSetUnits (WINDOW);
+extern void noiseWindowEnable (WINDOW, BOOLEAN);
 extern WINDOW_POSITION_OPTIONS winPositionOptions;
 extern BLOCK_VIEW_OPTIONS *blockViewOptions;
 
@@ -1251,11 +1254,22 @@ OPTION_TYPE type;
    if (win = optionTabs[GEOPHYSICS_CALC_INDEX+5].win)
    {
       xvt_ctl_set_checked(xvt_win_get_ctl (win, NOISE_ADD), geophysicsOptions.addGaussianNoise);
-      cwin = updateFloatTextField (win, NOISE_SIGMA, geophysicsOptions.gaussianNoiseSigmaPercent, 2);
+      /* [Qt port change] todo.txt #45 -- NOISE_SIGMA is now the density sigma */
+      cwin = updateFloatTextField (win, NOISE_SIGMA, geophysicsOptions.densityNoiseSigma, 4);
       setControlFont (cwin);
-      xvt_vobj_set_enabled (xvt_win_get_ctl (win, NOISE_SIGMA), geophysicsOptions.addGaussianNoise);
       cwin = updateNumericTextField (win, NOISE_SEED, geophysicsOptions.gaussianNoiseSeed);
       setControlFont (cwin);
+      xvt_list_set_sel (xvt_win_get_ctl (win, NOISE_DENSITY_MODE), geophysicsOptions.densityNoiseMode, TRUE);
+      xvt_list_set_sel (xvt_win_get_ctl (win, NOISE_SUS_MODE), geophysicsOptions.susNoiseMode, TRUE);
+      cwin = updateFloatTextField (win, NOISE_SUS_SIGMA, geophysicsOptions.susNoiseSigma, 4);
+      setControlFont (cwin);
+      cwin = updateFloatTextField (win, NOISE_CORR_H, geophysicsOptions.noiseCorrLengthH, 1);
+      setControlFont (cwin);
+      cwin = updateFloatTextField (win, NOISE_CORR_V, geophysicsOptions.noiseCorrLengthV, 1);
+      setControlFont (cwin);
+      xvt_ctl_set_checked(xvt_win_get_ctl (win, NOISE_FOLLOW), geophysicsOptions.noiseFollowsGeology);
+      noiseWindowSetUnits (win);
+      noiseWindowEnable (win, geophysicsOptions.addGaussianNoise);
    }
 
    updateGeophysicsCalcOptions(type);
@@ -1313,8 +1327,20 @@ OPTION_TYPE type;
    if (win = optionTabs[GEOPHYSICS_CALC_INDEX+5].win)
    {
       geophysicsOptions.addGaussianNoise = (BOOLEAN) xvt_ctl_is_checked(xvt_win_get_ctl (win, NOISE_ADD));
-      geophysicsOptions.gaussianNoiseSigmaPercent = getFloatTextFieldValue (win, NOISE_SIGMA);
       geophysicsOptions.gaussianNoiseSeed = getIntegerTextFieldValue (win, NOISE_SEED);
+      /* [Qt port change] todo.txt #45 -- per-property model and sigma,
+      ** correlation lengths, follows geology. gaussianNoiseSigmaPercent is
+      ** kept (written for older readers) as the density sigma. */
+      geophysicsOptions.densityNoiseSigma = getFloatTextFieldValue (win, NOISE_SIGMA);
+      geophysicsOptions.gaussianNoiseSigmaPercent = geophysicsOptions.densityNoiseSigma;
+      geophysicsOptions.densityNoiseMode = xvt_list_get_sel_index (xvt_win_get_ctl (win, NOISE_DENSITY_MODE));
+      geophysicsOptions.susNoiseMode = xvt_list_get_sel_index (xvt_win_get_ctl (win, NOISE_SUS_MODE));
+      if (geophysicsOptions.densityNoiseMode < 0) geophysicsOptions.densityNoiseMode = NOISE_PROPORTIONAL;
+      if (geophysicsOptions.susNoiseMode < 0) geophysicsOptions.susNoiseMode = NOISE_PROPORTIONAL;
+      geophysicsOptions.susNoiseSigma = getFloatTextFieldValue (win, NOISE_SUS_SIGMA);
+      geophysicsOptions.noiseCorrLengthH = getFloatTextFieldValue (win, NOISE_CORR_H);
+      geophysicsOptions.noiseCorrLengthV = getFloatTextFieldValue (win, NOISE_CORR_V);
+      geophysicsOptions.noiseFollowsGeology = (BOOLEAN) xvt_ctl_is_checked(xvt_win_get_ctl (win, NOISE_FOLLOW));
    }
 
    return (TRUE);

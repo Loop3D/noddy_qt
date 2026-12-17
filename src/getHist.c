@@ -33,6 +33,10 @@
 #define DEBUG(X)    
 
 #define VERSION_TOLERANCE 0.01
+
+/* [Qt port ADDITION] todo.txt #45 -- noise-mode names, defined in geophy.c */
+extern int noiseModeFromName (char *);
+extern const char *noiseModeName (int);
                  /* ********************************** */
                  /* External Globals used in this file */
 extern PROJECT_OPTIONS projectOptions;
@@ -945,6 +949,34 @@ double version;
    else
    {
       geophysicsOptions.gaussianNoiseSeed = 0;
+   }
+
+   /* [Qt port ADDITION] todo.txt #45 -- noise mode per property,
+   ** correlation lengths and noise that follows the geology. Older files
+   ** get the 8.02 behaviour: proportional noise of the one sigma on both
+   ** properties, white. Same order as reporter.c's report_gps_opts. */
+   if (version > 8.02)
+   {
+      loadit(status,"%s",(void *) temp);
+      geophysicsOptions.densityNoiseMode = noiseModeFromName (temp);
+      loadit(status,"%lf",(void *) &geophysicsOptions.densityNoiseSigma);
+      loadit(status,"%s",(void *) temp);
+      geophysicsOptions.susNoiseMode = noiseModeFromName (temp);
+      loadit(status,"%lf",(void *) &geophysicsOptions.susNoiseSigma);
+      loadit(status,"%lf",(void *) &geophysicsOptions.noiseCorrLengthH);
+      loadit(status,"%lf",(void *) &geophysicsOptions.noiseCorrLengthV);
+      loadit(status,"%s",(void *) temp);
+      geophysicsOptions.noiseFollowsGeology = (strcmp (temp, "TRUE") == 0) ? TRUE : FALSE;
+   }
+   else
+   {
+      geophysicsOptions.densityNoiseMode = NOISE_PROPORTIONAL;
+      geophysicsOptions.susNoiseMode = NOISE_PROPORTIONAL;
+      geophysicsOptions.densityNoiseSigma = geophysicsOptions.gaussianNoiseSigmaPercent;
+      geophysicsOptions.susNoiseSigma = geophysicsOptions.gaussianNoiseSigmaPercent;
+      geophysicsOptions.noiseCorrLengthH = 0.0;
+      geophysicsOptions.noiseCorrLengthV = 0.0;
+      geophysicsOptions.noiseFollowsGeology = FALSE;
    }
    DEBUG(printf("\nLOAD_GEOPHYSICS: FINISHED");)
    return (TRUE);

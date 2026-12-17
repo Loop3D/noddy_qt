@@ -28,6 +28,8 @@
 #endif
 #include "noddy.h"
 #include <math.h>
+#include <stdlib.h>   /* [Qt port ADDITION] todo.txt #45: malloc/free */
+#include <string.h>   /* strncmp */
 #include <sys/time.h>
 #include "xoroshiro128plus.h"
 
@@ -75,12 +77,8 @@ gaussianNoiseDraw (void)
 ** PERCENTAGE (e.g. 5.0 = 5%), so divide by 100 for the fraction used
 ** here. Clamped at 0 so a large sigma can never flip density or
 ** susceptibility negative (user-requested safeguard). */
-static double
-gaussianNoiseMultiplier (void)
-{
-   double multiplier = 1.0 + (geophysicsOptions.gaussianNoiseSigmaPercent / 100.0) * gaussianNoiseDraw ();
-   return (multiplier < 0.0) ? 0.0 : multiplier;
-}
+/* [Qt port change] todo.txt #45 -- the multiplier is now computed per
+** mode in noisedValue() below (its PROPORTIONAL branch is this formula). */
 
 /* [Qt port ADDITION] todo.txt #44 follow-up -- reproducible-seed option.
 ** Called (non-static, see fcnProto.h) at the start of every entry point
@@ -90,14 +88,217 @@ gaussianNoiseMultiplier (void)
 ** across separate invocations (e.g. a Block Diagram preview and the
 ** later real anomaly calculation). A seed of 0 ("random") is a no-op --
 ** the RNG stays on its existing time-seeded, ever-advancing stream. */
+static void freeNoiseFields (void);
+
 void
 resetGaussianNoiseRngIfSeeded (void)
 {
+   /* [Qt port ADDITION] todo.txt #45 -- every volume build starts with
+   ** fresh correlated fields (rebuilt lazily, see noiseNormal): the same
+   ** fields for a non-zero seed, new ones for seed 0. */
+   freeNoiseFields ();
    if (geophysicsOptions.gaussianNoiseSeed != 0)
    {
       xrshr128p_init ((uint64_t) geophysicsOptions.gaussianNoiseSeed, &noiseRngState);
       noiseRngSeeded = TRUE;
    }
+}
+
+/* ======================================================================
+** [Qt port ADDITION] todo.txt #45 -- noise modes, spatially correlated
+** noise and noise that follows the geology (see GEOPHYSICS_OPTIONS in
+** nodStruc.h for the definitions).
+**
+** The correlated field is a sum of NOISE_NUM_MODES random Fourier modes,
+**    e(p) = sqrt(2/N) * sum cos(k_i . p' + phi_i),
+** p' = (x/Lh, y/Lh, z/Lv). Drawing k_i from a multivariate Cauchy
+** distribution (k = g/|w|, g ~ N(0,I3), w ~ N(0,1)) gives the exponential
+** covariance exp(-|p'1 - p'2|): the correlation falls to 1/e at one
+** correlation length. e(p) is close to N(0,1) (central limit) and can be
+** evaluated at any point, so no grid is stored and the same seed gives the
+** same field whatever the block size. Each stratigraphic unit (index in
+** rockProps) and each property (0 density, 1 susceptibility) has its own
+** modes, so the noise is independent across contacts and between
+** density and susceptibility. The modes come from their own RNG stream,
+** so white noise (and 8.02 histories) give exactly the 8.02 draws.
+** ====================================================================== */
+#define NOISE_NUM_MODES 128
+
+typedef struct s_noise_mode { double kx, ky, kz, phase; } NOISE_MODE;
+
+static NOISE_MODE *noiseFields = NULL;      /* [unit][property][mode] */
+static int noiseFieldUnits = 0;
+static unsigned long noiseFieldBuilds = 0;
+                          /* the layer of voxels being assigned (set by
+                          ** block.c's calcBlockLayer around its call to
+                          ** assignLayerInBlockModels) */
+static double ***noiseXyz = NULL;  /* coordinates when the rock formed, 1-based */
+static double noiseX0, noiseY0, noiseZ0, noiseCube;
+static int noiseNy;
+
+int
+noiseModeFromName (char *name)
+{
+   if (strncmp (name, "ABS", 3) == 0)
+      return (NOISE_ABSOLUTE);
+   if (strncmp (name, "LOG", 3) == 0)
+      return (NOISE_LOGNORMAL);
+   return (NOISE_PROPORTIONAL);
+}
+
+const char *
+noiseModeName (int mode)
+{
+   if (mode == NOISE_ABSOLUTE)
+      return ("ABSOLUTE");
+   if (mode == NOISE_LOGNORMAL)
+      return ("LOGNORMAL");
+   return ("PROPORTIONAL");
+}
+
+void
+noiseSetLayerContext (double ***xyzLoc, double xLoc, double yLoc,
+                      double zLoc, double blockSize, int ny)
+{
+   noiseXyz = xyzLoc;
+   noiseX0 = xLoc;  noiseY0 = yLoc;  noiseZ0 = zLoc;
+   noiseCube = blockSize;  noiseNy = ny;
+}
+
+static void
+freeNoiseFields (void)
+{
+   if (noiseFields)
+      free (noiseFields);
+   noiseFields = NULL;
+   noiseFieldUnits = 0;
+}
+
+static double
+normalFromState (xrshr128p_state_t *state)
+{
+   double U = 1.0 - xrshr128p_next_double (state);   /* (0, 1] */
+   double V = xrshr128p_next_double (state);
+   return sqrt (-2.0 * log (U)) * cos (2.0 * 3.14159265358979 * V);
+}
+
+static int
+buildNoiseFields (int numUnits)
+{
+   xrshr128p_state_t state;
+   uint64_t seed;
+   struct timeval tv;
+   size_t i, n;
+   double gx, gy, gz, w;
+
+   freeNoiseFields ();
+   if (numUnits < 1)
+      numUnits = 1;
+   n = (size_t) numUnits * 2 * NOISE_NUM_MODES;
+   if (!(noiseFields = (NOISE_MODE *) malloc (n * sizeof (NOISE_MODE))))
+      return (FALSE);
+   noiseFieldUnits = numUnits;
+
+   noiseFieldBuilds++;
+   if (geophysicsOptions.gaussianNoiseSeed != 0)
+      seed = (uint64_t) geophysicsOptions.gaussianNoiseSeed * 0x9E3779B97F4A7C15ULL + 0x5EEDULL;
+   else
+   {
+      gettimeofday (&tv, NULL);
+      seed = (uint64_t) (tv.tv_sec * 1000000 + tv.tv_usec) ^ ((uint64_t) noiseFieldBuilds * 0x9E3779B97F4A7C15ULL);
+   }
+   xrshr128p_init (seed, &state);
+
+   for (i = 0; i < n; i++)
+   {
+      gx = normalFromState (&state);
+      gy = normalFromState (&state);
+      gz = normalFromState (&state);
+      w = fabs (normalFromState (&state));
+      if (w < 1.0e-6)
+         w = 1.0e-6;
+      noiseFields[i].kx = gx / w;
+      noiseFields[i].ky = gy / w;
+      noiseFields[i].kz = gz / w;
+      noiseFields[i].phase = 2.0 * 3.14159265358979 * xrshr128p_next_double (&state);
+   }
+   return (TRUE);
+}
+
+      /* one N(0,1) value for this voxel and property: white (a fresh
+      ** draw, exactly as in 8.02) unless a correlation length is set */
+static double
+noiseNormal (int prop, LAYER_PROPERTIES *layer, int numProps,
+             LAYER_PROPERTIES **rockProps, int x, int y)
+{
+   double lh = geophysicsOptions.noiseCorrLengthH;
+   double lv = geophysicsOptions.noiseCorrLengthV;
+   double px, py, pz, sum = 0.0;
+   NOISE_MODE *m;
+   int unit = 0, i;
+
+   if ((lh <= 0.0 && lv <= 0.0) || !noiseXyz)
+      return (gaussianNoiseDraw ());
+   if (lh <= 0.0) lh = lv;      /* only one length given: isotropic */
+   if (lv <= 0.0) lv = lh;
+
+   for (i = 0; i < numProps; i++)
+      if (rockProps[i] == layer)
+      {
+         unit = i;
+         break;
+      }
+   if (!noiseFields || numProps > noiseFieldUnits)
+      if (!buildNoiseFields (numProps))
+         return (gaussianNoiseDraw ());
+   if (unit >= noiseFieldUnits)
+      unit = 0;
+
+   if (geophysicsOptions.noiseFollowsGeology)
+   {
+      px = noiseXyz[x+1][y+1][1];
+      py = noiseXyz[x+1][y+1][2];
+      pz = noiseXyz[x+1][y+1][3];
+   }
+   else
+   {
+      px = (x * noiseCube) + noiseX0;
+      py = ((noiseNy - y - 1) * noiseCube) + noiseY0;
+      pz = noiseZ0;
+   }
+   px /= lh;  py /= lh;  pz /= lv;
+
+   m = noiseFields + ((size_t) unit * 2 + prop) * NOISE_NUM_MODES;
+   for (i = 0; i < NOISE_NUM_MODES; i++)
+      sum += cos (m[i].kx * px + m[i].ky * py + m[i].kz * pz + m[i].phase);
+   return (sum * sqrt (2.0 / NOISE_NUM_MODES));
+}
+
+      /* the noised value of one voxel (prop 0 = density in kg/m3 as
+      ** stored in densityData, 1 = susceptibility) */
+static float
+noisedValue (float value, int prop, LAYER_PROPERTIES *layer, int numProps,
+             LAYER_PROPERTIES **rockProps, int x, int y)
+{
+   int mode = prop ? geophysicsOptions.susNoiseMode : geophysicsOptions.densityNoiseMode;
+   double sigma = prop ? geophysicsOptions.susNoiseSigma : geophysicsOptions.densityNoiseSigma;
+   double e = noiseNormal (prop, layer, numProps, rockProps, x, y);
+   double r, s;
+
+   if (mode == NOISE_ABSOLUTE)
+   {                    /* density sigma is in g/cc, the array in kg/m3 */
+      r = (double) value + sigma * (prop ? 1.0 : 1000.0) * e;
+      return ((float) ((r < 0.0) ? 0.0 : r));
+   }
+   if (mode == NOISE_LOGNORMAL)
+   {
+      s = sigma / 100.0;
+      return ((float) ((double) value * exp (s * e - 0.5 * s * s)));
+   }
+   r = 1.0 + (sigma / 100.0) * e;   /* PROPORTIONAL: the 8.02 formula, */
+   if (r < 0.0)                     /* in the same float arithmetic    */
+      r = 0.0;
+   return (value * (float) r);
 }
 
 
@@ -636,9 +837,10 @@ float ***densityData,     ***magSusData,      ***remSusDecData,
             if (blockLayer[x][y])
             {
                densityData[z][x][y] = (float) (1000.0*blockLayer[x][y]->density);
-               /* [Qt port ADDITION] todo.txt #44 */
+               /* [Qt port ADDITION] todo.txt #44, #45 (modes, correlation) */
                if (geophysicsOptions.addGaussianNoise)
-                  densityData[z][x][y] *= (float) gaussianNoiseMultiplier ();
+                  densityData[z][x][y] = noisedValue (densityData[z][x][y], 0,
+                              blockLayer[x][y], numProps, rockProps, x, y);
             }
    }
 
@@ -649,9 +851,10 @@ float ***densityData,     ***magSusData,      ***remSusDecData,
             if (blockLayer[x][y])
             {
                magSusData[z][x][y] = (float) blockLayer[x][y]->sus_X;
-               /* [Qt port ADDITION] todo.txt #44 */
+               /* [Qt port ADDITION] todo.txt #44, #45 */
                if (geophysicsOptions.addGaussianNoise)
-                  magSusData[z][x][y] *= (float) gaussianNoiseMultiplier ();
+                  magSusData[z][x][y] = noisedValue (magSusData[z][x][y], 1,
+                              blockLayer[x][y], numProps, rockProps, x, y);
             }
    }
    
@@ -743,7 +946,8 @@ float ***densityData,     ***magSusData,      ***remSusDecData,
                ** calcBlockPropertiesData), so it needs the same noise
                ** treatment or it silently shows the un-noised value. */
                if (geophysicsOptions.addGaussianNoise)
-                  aniSusAxis1Data[z][x][y] *= (float) gaussianNoiseMultiplier ();
+                  aniSusAxis1Data[z][x][y] = noisedValue (aniSusAxis1Data[z][x][y], 1,
+                              blockLayer[x][y], numProps, rockProps, x, y);
             }
             else
                aniSusAxis1Data[z][x][y] = (float) 0.0;
@@ -761,7 +965,8 @@ float ***densityData,     ***magSusData,      ***remSusDecData,
                   aniSusAxis2Data[z][x][y] = (float) blockLayer[x][y]->sus_X;
                /* [Qt port ADDITION] todo.txt #44 */
                if (geophysicsOptions.addGaussianNoise)
-                  aniSusAxis2Data[z][x][y] *= (float) gaussianNoiseMultiplier ();
+                  aniSusAxis2Data[z][x][y] = noisedValue (aniSusAxis2Data[z][x][y], 1,
+                              blockLayer[x][y], numProps, rockProps, x, y);
             }
             else
                aniSusAxis2Data[z][x][y] = (float) 0.0;
@@ -779,7 +984,8 @@ float ***densityData,     ***magSusData,      ***remSusDecData,
                   aniSusAxis3Data[z][x][y] = (float) blockLayer[x][y]->sus_X;
                /* [Qt port ADDITION] todo.txt #44 */
                if (geophysicsOptions.addGaussianNoise)
-                  aniSusAxis3Data[z][x][y] *= (float) gaussianNoiseMultiplier ();
+                  aniSusAxis3Data[z][x][y] = noisedValue (aniSusAxis3Data[z][x][y], 1,
+                              blockLayer[x][y], numProps, rockProps, x, y);
             }
             else
                aniSusAxis3Data[z][x][y] = (float) 0.0;

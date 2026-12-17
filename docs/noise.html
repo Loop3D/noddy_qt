@@ -33,14 +33,34 @@ density and magnetic susceptibility of every voxel before the anomalies are calc
 <div class="table-wrap"><table>
 <tr><th>Setting</th><th>Meaning</th></tr>
 <tr><td>Add Gaussian Noise</td><td>Turns the noise on or off. Off by default.</td></tr>
-<tr><td>Sigma (%)</td><td>Standard deviation of the noise as a percentage of each value. Each voxel's density and susceptibility are multiplied by
-<code>1 + (sigma/100) &times; N(0,1)</code>, drawn independently for every voxel. Values are never allowed to go below zero. Default 1&nbsp;%.</td></tr>
+<tr><td>Density, Sus.</td><td>For each property a noise model, its sigma and (shown on the right) the sigma's units. With <em>e</em> a standard normal value:
+<ul>
+<li><strong>Proportional</strong>: value &times; (1 + sigma/100 &times; <em>e</em>), sigma in %. The noise scales with the value, so a unit
+with zero susceptibility stays noise-free. This is the original Gaussian noise.</li>
+<li><strong>Absolute</strong>: value + sigma &times; <em>e</em>, sigma in g/cc for density and in the history's susceptibility units (SI or cgs)
+for susceptibility. Every unit gets the same amount of noise, whatever its value.</li>
+<li><strong>Lognormal</strong>: value &times; exp(<em>s e</em> &minus; <em>s</em>&sup2;/2), <em>s</em> = sigma/100. Like Proportional, but always
+positive with the mean kept, and skewed the way measured susceptibilities are. Suits susceptibility at large sigma.</li>
+</ul>
+Values are never allowed to go below zero. Default: Proportional, 1&nbsp;%. Densities differ little between rocks, so for density
+Proportional and Absolute are nearly the same; the choice matters for susceptibility.</td></tr>
+<tr><td>Corr. length H, V (m)</td><td>Correlation lengths of the noise, horizontal and vertical. With both 0 (the default) the noise is
+white: one independent draw per voxel, which the survey height mostly smooths away. Otherwise the noise is a smooth random field whose
+correlation falls to 1/e at one correlation length (exponential covariance), so it forms patches of about that size: zones of a unit
+that are more or less dense or magnetic than its average, and magnetic layers that strengthen, fade and bead along strike. If only one
+length is set it is used in all directions. Each stratigraphic unit, and each property, has its own independent pattern.</td></tr>
+<tr><td>Noise follows the geology</td><td>Samples the noise field at the position each voxel had when its rock formed (the same
+back-calculated position Noddy uses to find the rock type), so the pattern is folded, faulted and tilted with the layers. H is then
+along the layers and V across them. Needs a correlation length. Unticked, the pattern is fixed in present-day space.</td></tr>
 <tr><td>Seed (0=rand)</td><td>0 gives a different noise pattern every time anomalies or blocks are calculated. Any other value gives the same pattern every time,
 so previews, block exports and anomaly calculations all use identical noise.</td></tr>
 </table></div>
 <p>The noise is applied wherever density and susceptibility volumes are built: anomaly calculations, block model exports and
 the Tomofast-x/TransD exports. It is not visible in the geological block diagram colours. The settings are saved in the
-history file.</p>
+history file (format 8.0.3; histories from 8.0.2 load with Proportional noise on both properties and white noise, exactly as before).
+Histories older than 8.0.1 have no noise settings: noise switched on in such a file is only kept once it has been saved again.</p>
+<p>Correlated noise takes longer to calculate (about four times the white-noise time for a small model), because the field is
+evaluated at every voxel.</p>
 
 <nav class="pager" id="pager" aria-label="Previous and next page"></nav>
 <p class="site-foot">Noddy &middot; open source under the MIT licence &middot; <a href="https://github.com/Loop3D/noddy_qt">Loop3D/noddy_qt</a></p>

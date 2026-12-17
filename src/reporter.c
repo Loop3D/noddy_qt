@@ -12,6 +12,10 @@
 #include "titles.h"
 #include <time.h>
 
+/* [Qt port ADDITION] todo.txt #45 -- noise-mode names, defined in geophy.c */
+extern int noiseModeFromName (char *);
+extern const char *noiseModeName (int);
+
 #define DEBUG(X)  
 #define TOLERANCE   0.001
 
@@ -466,6 +470,21 @@ FILE *out;
    /* [Qt port ADDITION] todo.txt #44 follow-up -- version-gated on load,
    ** see getHist.c's loadGpsOpts (version > 8.01). */
    fprintf(out,"\tGaussian Noise Seed\t= %d\n", geophysicsOptions.gaussianNoiseSeed);
+
+   /* [Qt port ADDITION] todo.txt #45 -- version-gated on load, see
+   ** getHist.c's loadGpsOpts (version > 8.02); same order there.
+   ** Sigma units: % for PROPORTIONAL and LOGNORMAL; g/cc (density) or the
+   ** history's susceptibility units for ABSOLUTE. */
+   fprintf(out,"\tDensity Noise Mode\t= %s\n", noiseModeName (geophysicsOptions.densityNoiseMode));
+   fprintf(out,"\tDensity Noise Sigma\t= %lg\n", geophysicsOptions.densityNoiseSigma);
+   fprintf(out,"\tSusceptibility Noise Mode\t= %s\n", noiseModeName (geophysicsOptions.susNoiseMode));
+   fprintf(out,"\tSusceptibility Noise Sigma\t= %lg\n", geophysicsOptions.susNoiseSigma);
+   fprintf(out,"\tNoise Correlation Length H\t= %lg\n", geophysicsOptions.noiseCorrLengthH);
+   fprintf(out,"\tNoise Correlation Length V\t= %lg\n", geophysicsOptions.noiseCorrLengthV);
+   if (geophysicsOptions.noiseFollowsGeology)
+      fprintf(out,"\tNoise Follows Geology= \tTRUE\n");
+   else
+      fprintf(out,"\tNoise Follows Geology= \tFALSE\n");
 
    return (TRUE);
 }

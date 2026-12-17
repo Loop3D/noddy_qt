@@ -4418,6 +4418,20 @@ extern long XVT_CALLCONV1
 #ifndef NOISE_SEED
 #define NOISE_SEED 6
 #endif
+/* [Qt port ADDITION] todo.txt #45 -- noise modes per property, correlation
+** lengths and "noise follows geology"; NOISE_SIGMA (4) is now the density
+** sigma and NOISE_SIGMA_LABEL (3) its row label */
+#define NOISE_DENSITY_MODE 7
+#define NOISE_DENSITY_UNITS 8
+#define NOISE_SUS_LABEL 9
+#define NOISE_SUS_MODE 10
+#define NOISE_SUS_SIGMA 11
+#define NOISE_SUS_UNITS 12
+#define NOISE_CORR_H_LABEL 13
+#define NOISE_CORR_H 14
+#define NOISE_CORR_V_LABEL 15
+#define NOISE_CORR_V 16
+#define NOISE_FOLLOW 17
 
 #define STRING_1 1
 #define CHOICE_FIRST 3
