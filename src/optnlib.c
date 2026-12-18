@@ -1253,15 +1253,24 @@ OPTION_TYPE type;
    /* [Qt port ADDITION] todo.txt #44 */
    if (win = optionTabs[GEOPHYSICS_CALC_INDEX+5].win)
    {
+      char sigmaText[30];
+
       xvt_ctl_set_checked(xvt_win_get_ctl (win, NOISE_ADD), geophysicsOptions.addGaussianNoise);
-      /* [Qt port change] todo.txt #45 -- NOISE_SIGMA is now the density sigma */
-      cwin = updateFloatTextField (win, NOISE_SIGMA, geophysicsOptions.densityNoiseSigma, 4);
+      /* [Qt port change] todo.txt #45 -- NOISE_SIGMA is now the density sigma.
+      ** The sigmas are shown with %g, not updateFloatTextField's precision-4
+      ** "%.3e": "1.000e+00" is too wide for these 50px fields and showed
+      ** clipped as "000e+00"; %g keeps "1" or "0.0001" short. */
+      sprintf (sigmaText, "%g", geophysicsOptions.densityNoiseSigma);
+      cwin = xvt_win_get_ctl (win, NOISE_SIGMA);
+      xvt_vobj_set_title (cwin, sigmaText);
       setControlFont (cwin);
       cwin = updateNumericTextField (win, NOISE_SEED, geophysicsOptions.gaussianNoiseSeed);
       setControlFont (cwin);
       xvt_list_set_sel (xvt_win_get_ctl (win, NOISE_DENSITY_MODE), geophysicsOptions.densityNoiseMode, TRUE);
       xvt_list_set_sel (xvt_win_get_ctl (win, NOISE_SUS_MODE), geophysicsOptions.susNoiseMode, TRUE);
-      cwin = updateFloatTextField (win, NOISE_SUS_SIGMA, geophysicsOptions.susNoiseSigma, 4);
+      sprintf (sigmaText, "%g", geophysicsOptions.susNoiseSigma);
+      cwin = xvt_win_get_ctl (win, NOISE_SUS_SIGMA);
+      xvt_vobj_set_title (cwin, sigmaText);
       setControlFont (cwin);
       cwin = updateFloatTextField (win, NOISE_CORR_H, geophysicsOptions.noiseCorrLengthH, 1);
       setControlFont (cwin);
