@@ -30,10 +30,10 @@
 #     Xcode Command Line Tools must be installed for a working g++/clang:
 #     xcode-select --install
 #
-#   Windows (MSYS2 MinGW64 shell -- NOT a native cmd.exe/PowerShell prompt):
-#     pacman -S mingw-w64-x86_64-gcc mingw-w64-x86_64-qt5-base \
-#               mingw-w64-x86_64-pkgconf make
-#     Then build from the "MSYS2 MinGW64" shell shortcut (not the plain
+#   Windows (MSYS2 UCRT64 shell -- NOT a native cmd.exe/PowerShell prompt):
+#     pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-qt5-base \
+#               mingw-w64-ucrt-x86_64-pkgconf make
+#     Then build from the "MSYS2 UCRT64" shell shortcut (not the plain
 #     MSYS2 shell), so `g++`/`pkg-config` resolve to the mingw-w64 versions
 #     with Qt5 already on their search path.
 #
@@ -63,12 +63,12 @@ OBJS     := $(SRCS_C:.c=.o) $(SRCS_CXX:.cpp=.o)
 # Linux and macOS (Darwin) apart.
 # [Qt port fix] todo.txt #64 follow-up: $(OS) isn't always inherited (found
 # via an automation harness that invokes MSYS2 bash.exe directly rather
-# than through a real interactive MSYS2 MinGW64 shell/terminal -- $(OS) came
-# back empty there even on a genuine Windows/MinGW64 build, silently
+# than through a real interactive MSYS2 UCRT64 shell/terminal -- $(OS) came
+# back empty there even on a genuine Windows/UCRT64 build, silently
 # misdetecting it as Linux, which skipped the Windows-only resource-icon
 # build (todo.txt #64) and the -mthreads/-fPIC adjustments). Since MinGW's
-# own `uname -s` always reports a "MINGW64_NT-..."/"MSYS_NT-..."-style
-# string (never plain "Linux"), checking for a "MINGW" or "MSYS" prefix as
+# own `uname -s` reports "MINGW64_NT-...", "UCRT64_NT-...", or "MSYS_NT-..."
+# strings (never plain "Linux"), checking for a "MINGW", "UCRT64", or "MSYS" prefix as
 # a fallback catches this even when $(OS) is missing, with no change in
 # behavior for real cmd.exe/PowerShell/interactive-MSYS2-shell builds
 # (where $(OS) is already set and this branch is never reached).
@@ -81,6 +81,8 @@ else
     else ifneq (,$(findstring MINGW,$(UNAME_S)))
         NODDY_PLATFORM := Windows
     else ifneq (,$(findstring MSYS,$(UNAME_S)))
+        NODDY_PLATFORM := Windows
+    else ifneq (,$(findstring UCRT64,$(UNAME_S)))
         NODDY_PLATFORM := Windows
     else
         NODDY_PLATFORM := Linux

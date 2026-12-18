@@ -1,6 +1,6 @@
 name: Build
 
-# Builds Noddy on Windows (MSYS2/MinGW64), Linux (Ubuntu) and macOS with the
+# Builds Noddy on Windows (MSYS2/UCRT64), Linux (Ubuntu) and macOS with the
 # repository Makefile, and uploads each result as a downloadable artifact
 # (Actions tab > the run > Artifacts). Run manually from the Actions tab with
 # "Run workflow", or automatically on every push / pull request to main.
@@ -28,13 +28,13 @@ jobs:
         run: echo "APP_VERSION=$(git describe --tags --always)" >> "$GITHUB_ENV"
       - uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
+          msystem: UCRT64
           update: true
           install: >-
             make
-            mingw-w64-x86_64-gcc
-            mingw-w64-x86_64-qt5-base
-            mingw-w64-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-qt5-base
+            mingw-w64-ucrt-x86_64-pkgconf
       - name: Build
         run: make -j4
       - name: Collect runtime files
@@ -43,8 +43,8 @@ jobs:
           cp noddy.exe dist/
           mkdir -p dist/qt_compat
           cp -R qt_compat/icons dist/qt_compat/
-          # every mingw64 DLL the exe needs (ldd lists indirect ones too)
-          ldd noddy.exe | awk '/\/mingw64\/bin\// {print $3}' | sort -u | xargs -I{} cp {} dist/
+          # every UCRT64 DLL the exe needs (ldd lists indirect ones too)
+          ldd noddy.exe | awk '/\/ucrt64\/bin\// {print $3}' | sort -u | xargs -I{} cp {} dist/
           cp "$MINGW_PREFIX/share/qt5/plugins/platforms/qwindows.dll" dist/platforms/ || \
             cp "$MINGW_PREFIX/lib/qt5/plugins/platforms/qwindows.dll" dist/platforms/
           cp LICENSE lgpl-3.0.txt user.txt dist/ 2>/dev/null || true
