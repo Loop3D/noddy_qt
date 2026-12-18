@@ -469,10 +469,12 @@ static const DialogCtlPosition g_pos_183[] = {
      * 95 + CALC_TYPE 85 + VARIABLE_CUBE 95 + RANGE/PADDING 175 + NOISE 95
      * = 545px) made IT the new tallest stack, past the previous 510px
      * high-water mark this button row was sized for -- same "buttons
-     * covered by other widgets" symptom, matching a user screenshot. */
-    { 4, 460,565, 525, 585, WC_PUSHBUTTON, "OK" },                             /* OPTIONS WINDOW PUSHBUTTON 107 */
-    { 6, 530,565, 590, 585, WC_PUSHBUTTON, "Help..." },                       /* OPTIONS WINDOW PUSHBUTTON 109 -- [Qt port change] enabled again, displayHelp opens the online docs */
-    { 5, 595,565, 655, 585, WC_PUSHBUTTON, "Cancel" },                         /* OPTIONS WINDOW PUSHBUTTON 108 */
+     * covered by other widgets" symptom, matching a user screenshot.
+     * [Qt port change] todo.txt #45: pushed again, 565->640, dialog
+     * height 605->680 -- the noise panel grew 95->170px (stack now 620px). */
+    { 4, 460,640, 525, 660, WC_PUSHBUTTON, "OK" },                             /* OPTIONS WINDOW PUSHBUTTON 107 */
+    { 6, 530,640, 590, 660, WC_PUSHBUTTON, "Help..." },                       /* OPTIONS WINDOW PUSHBUTTON 109 -- [Qt port change] enabled again, displayHelp opens the online docs */
+    { 5, 595,640, 655, 660, WC_PUSHBUTTON, "Cancel" },                         /* OPTIONS WINDOW PUSHBUTTON 108 */
 };
 /* [Qt port change] todo.txt #53: the "Windows" sub-panel
  * (WINPOSITION_WINDOW, 202) is registered 400px wide and positioned at
@@ -614,13 +616,27 @@ static const DialogCtlPosition g_pos_194[] = {
  * Calculation tab's stack (optnlib.c's createOptions). Kept compact
  * (95px tall) since it's a new addition alongside four other
  * pixel-reconstructed panels sharing this tab's vertical space. */
+/* [Qt port change] todo.txt #45 -- grown 95->170px: a mode list, sigma
+ * and units label per property, two correlation lengths and the "follows
+ * geology" checkbox (see nodStruc.h GEOPHYSICS_OPTIONS). */
 static const DialogCtlPosition g_pos_218[] = {
-    { 1, 0, 0, 280, 95, WC_GROUPBOX, "Gaussian Noise" },
-    { 2, 15, 20, 260, 38, WC_CHECKBOX, "Add Gaussian Noise" },
-    { 3, 15, 47, 100, 62, WC_TEXT, "Sigma (%):" },
-    { 4, 105, 45, 200, 65 },
-    { 5, 15, 72, 130, 87, WC_TEXT, "Seed (0=rand):" },
-    { 6, 135, 70, 200, 90 },
+    { 1, 0, 0, 280, 170, WC_GROUPBOX, "Gaussian Noise" },
+    { 2, 15, 18, 260, 36, WC_CHECKBOX, "Add Gaussian Noise" },
+    { 3, 15, 45, 70, 60, WC_TEXT, "Density:" },
+    { 7, 75, 42, 170, 62, WC_LISTBUTTON },
+    { 4, 175, 42, 225, 62 },
+    { 8, 230, 45, 275, 60, WC_TEXT, "%" },
+    { 9, 15, 70, 70, 85, WC_TEXT, "Sus.:" },
+    { 10, 75, 67, 170, 87, WC_LISTBUTTON },
+    { 11, 175, 67, 225, 87 },
+    { 12, 230, 70, 275, 85, WC_TEXT, "%" },
+    { 13, 15, 95, 140, 110, WC_TEXT, "Corr. length H, V (m):" },
+    { 14, 145, 92, 200, 112 },
+    { 15, 203, 95, 210, 110, WC_TEXT, "," },
+    { 16, 213, 92, 268, 112 },
+    { 17, 15, 118, 260, 136, WC_CHECKBOX, "Noise follows the geology" },
+    { 5, 15, 145, 130, 160, WC_TEXT, "Seed (0=rand):" },
+    { 6, 135, 142, 200, 162 },
 };
 
 /* ----------------------------------------------------------------------
@@ -1650,7 +1666,7 @@ extern const DialogPositionEntry g_dialogPositions[] = {
     { 161, 260,  98, g_pos_161, (int)(sizeof(g_pos_161)/sizeof(g_pos_161[0])) },
     { 164, 205,  24, g_pos_164, (int)(sizeof(g_pos_164)/sizeof(g_pos_164[0])) },
     { 163, 205,  74, g_pos_163, (int)(sizeof(g_pos_163)/sizeof(g_pos_163[0])) },
-    { 183, 740, 605, g_pos_183, (int)(sizeof(g_pos_183)/sizeof(g_pos_183[0])), "Options" },
+    { 183, 740, 680, g_pos_183, (int)(sizeof(g_pos_183)/sizeof(g_pos_183[0])), "Options" },
     { 211, 280, 210, g_pos_211, (int)(sizeof(g_pos_211)/sizeof(g_pos_211[0])) },
     { 210, 280, 210, g_pos_210, (int)(sizeof(g_pos_210)/sizeof(g_pos_210[0])) },
     { 187, 280,  95, g_pos_187, (int)(sizeof(g_pos_187)/sizeof(g_pos_187[0])) },
@@ -1693,7 +1709,7 @@ extern const DialogPositionEntry g_dialogPositions[] = {
     { 105, 465, 325, g_pos_105, (int)(sizeof(g_pos_105)/sizeof(g_pos_105[0])) },
     { 136, 400, 232, g_pos_136, (int)(sizeof(g_pos_136)/sizeof(g_pos_136[0])), "Profile Options" },
     { 182, 335, 305, g_pos_182, (int)(sizeof(g_pos_182)/sizeof(g_pos_182[0])), "File Format" },
-    { 218,  280,  95, g_pos_218, (int)(sizeof(g_pos_218)/sizeof(g_pos_218[0])) },
+    { 218,  280, 170, g_pos_218, (int)(sizeof(g_pos_218)/sizeof(g_pos_218[0])) },
 };
 extern const int g_dialogPositionsCount =
     (int)(sizeof(g_dialogPositions) / sizeof(g_dialogPositions[0]));

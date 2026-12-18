@@ -1373,10 +1373,22 @@ static const DialogCtlEntry g_ctls_217[] = {
 static const DialogCtlEntry g_ctls_218[] = {
     { 1, WC_GROUPBOX, "NOISE GB" },
     { 2, WC_CHECKBOX, "Add Gaussian Noise" },
-    { 3, WC_TEXT, "Sigma (%):" },
+    { 3, WC_TEXT, "Density:" },
     { 4, WC_EDIT, "NOISE SIGMA" },
     { 5, WC_TEXT, "Seed (0=rand):" },
     { 6, WC_EDIT, "NOISE SEED" },
+    /* [Qt port ADDITION] todo.txt #45 */
+    { 7, W_NONE, "NOISE DENSITY MODE" },
+    { 8, WC_TEXT, "NOISE DENSITY UNITS" },
+    { 9, WC_TEXT, "Sus.:" },
+    { 10, W_NONE, "NOISE SUS MODE" },
+    { 11, WC_EDIT, "NOISE SUS SIGMA" },
+    { 12, WC_TEXT, "NOISE SUS UNITS" },
+    { 13, WC_TEXT, "Corr. length H, V (m):" },
+    { 14, WC_EDIT, "NOISE CORR H" },
+    { 15, WC_TEXT, "," },
+    { 16, WC_EDIT, "NOISE CORR V" },
+    { 17, WC_CHECKBOX, "Noise follows the geology" },
 };
 
 extern const DialogEntry g_dialogRegistry[] = {

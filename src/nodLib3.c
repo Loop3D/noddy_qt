@@ -5067,6 +5067,13 @@ int confirm, factorySettings;
       geophysicsOptions.addGaussianNoise = FALSE; /* [Qt port ADDITION] todo.txt #44 */
       geophysicsOptions.gaussianNoiseSigmaPercent = 1.0; /* 1% */
       geophysicsOptions.gaussianNoiseSeed = 0; /* 0 = random */
+      geophysicsOptions.densityNoiseMode = NOISE_PROPORTIONAL; /* [Qt port ADDITION] todo.txt #45 */
+      geophysicsOptions.susNoiseMode = NOISE_PROPORTIONAL;
+      geophysicsOptions.densityNoiseSigma = 1.0; /* % (PROPORTIONAL) */
+      geophysicsOptions.susNoiseSigma = 1.0;
+      geophysicsOptions.noiseCorrLengthH = 0.0; /* 0 = white noise */
+      geophysicsOptions.noiseCorrLengthV = 0.0;
+      geophysicsOptions.noiseFollowsGeology = FALSE;
 
                                                           /* threedView Options */
       threedViewOptions.declination = 150.0;

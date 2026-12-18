@@ -1128,13 +1128,25 @@ extern const TooltipEntry g_tooltips[] = {
 { 215, 4, "Label for the surface type filter." },
 { 215, 5, "Groups the surface selection controls." },
 
-/* ===== 218: NOISE WINDOW (noisewin.c, todo.txt #44) -- adds random
- * Gaussian noise to a calculated geophysics field, e.g. to simulate
- * realistic survey measurement noise. ===== */
-{ 218, 1, "Groups the Gaussian noise controls." },
-{ 218, 2, "When checked, random Gaussian noise is\nadded to the calculated field,\nsimulating realistic survey measurement\nnoise." },
-{ 218, 3, "Label for the noise standard deviation\nfield." },
-{ 218, 4, "Sigma: the standard deviation of the\nadded Gaussian noise, as a percentage of\nthe field's value -- larger values add\nmore noise." },
+/* ===== 218: NOISE WINDOW (noisewin.c, todo.txt #44, #45) -- random
+ * variation of each voxel's density and susceptibility (petrophysical
+ * "geological" noise) before the anomalies are calculated. [Qt port
+ * change] todo.txt #45: tooltips corrected -- the noise is applied to the
+ * rock properties, not added to the calculated field. ===== */
+{ 218, 1, "Groups the petrophysical noise controls." },
+{ 218, 2, "When checked, each voxel's density and\nsusceptibility are varied at random before\nthe anomalies are calculated (geological\nnoise, not survey noise)." },
+{ 218, 3, "Density noise: model, sigma and units." },
+{ 218, 4, "Density sigma: % of the value for\nProportional and Lognormal, g/cc for\nAbsolute." },
+{ 218, 7, "Density noise model:\nProportional: value x (1 + sigma% x N)\nAbsolute: value + sigma x N (same for\n  every unit, independent of its value)\nLognormal: value x exp(s x N - s^2/2),\n  s = sigma%/100 (always positive)." },
+{ 218, 8, "Units of the density sigma." },
+{ 218, 9, "Susceptibility noise: model, sigma and\nunits." },
+{ 218, 10, "Susceptibility noise model (as for\ndensity). Lognormal suits\nsusceptibility, which varies over\ndecades." },
+{ 218, 11, "Susceptibility sigma: % of the value for\nProportional and Lognormal, the history's\nsusceptibility units (SI or cgs) for\nAbsolute." },
+{ 218, 12, "Units of the susceptibility sigma." },
+{ 218, 13, "Correlation lengths of the noise in\nmetres, horizontal and vertical." },
+{ 218, 14, "Horizontal correlation length (m): the\ndistance over which the noise stays\nsimilar (correlation 1/e). 0 and 0 =\nwhite noise, one draw per voxel. If only\none length is set it is used for both." },
+{ 218, 16, "Vertical correlation length (m). With\n'Noise follows the geology' this is\nacross the layers and H along them." },
+{ 218, 17, "Sample the noise where each rock was\nwhen it formed, so the pattern is folded\nand faulted with the layers (needs a\ncorrelation length)." },
 { 218, 5, "Label for the random seed field." },
 { 218, 6, "The random number seed used to generate\nthe noise -- 0 picks a different random\nseed each time, while any other value\nreproduces the exact same noise pattern\non every run." },
 

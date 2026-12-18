@@ -75,6 +75,8 @@ extern double plug ();
 extern double dyke ();
 extern int forwardModel ();
 #endif
+/* [Qt port ADDITION] todo.txt #45, defined in geophy.c */
+extern void noiseSetLayerContext (double ***, double, double, double, double, int);
 
                  /* ************************* */
                  /* Globals used in this file */
@@ -483,6 +485,10 @@ float ***densityData,     ***magSusData,      ***remSusDecData,
    
                        /* ******************************************** */
                        /* Assign The storing arrays the correct values */
+   /* [Qt port ADDITION] todo.txt #45 -- tell the noise code where these
+   ** voxels are (present position and, in xyzLoc after reverseEvents,
+   ** where each rock formed) for correlated / geology-following noise */
+   noiseSetLayerContext (xyzLoc, xLoc, yLoc, zLoc, blockSize, ny);
    assignLayerInBlockModels (blockLayer,
                zIndex, nx, ny, numProps, rockProps,
                deformRemanence,  deformAnisotropy,
@@ -490,6 +496,7 @@ float ***densityData,     ***magSusData,      ***remSusDecData,
                remSusAziData,   remSusStrData,   aniSusDipData,
                aniSusDDirData,  aniSusPitchData, aniSusAxis1Data,
                aniSusAxis2Data, aniSusAxis3Data);
+   noiseSetLayerContext (NULL, 0.0, 0.0, 0.0, 0.0, 0);
 
                        /* ********************************* */
                        /* Assign Alteration Zones if needed */
